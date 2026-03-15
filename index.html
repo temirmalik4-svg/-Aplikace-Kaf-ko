@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Evidence nápojů</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f4f9;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .app-card {
+            background: white;
+            width: 100%;
+            max-width: 400px;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            font-size: 1.4rem;
+            color: #333;
+            text-align: center;
+            margin-bottom: 25px;
+        }
+
+        h2 {
+            font-size: 1.1rem;
+            color: #666;
+            margin-top: 20px;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 5px;
+        }
+
+        .user-list {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .user-list input {
+            display: none;
+        }
+
+        .user-list label {
+            display: block;
+            padding: 12px;
+            background: #f8f9fa;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.2s;
+            font-weight: 500;
+        }
+
+        .user-list input:checked + label {
+            background: #007bff;
+            color: white;
+            border-color: #007bff;
+        }
+
+        .drink-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 0;
+            border-bottom: 1px solid #fafafa;
+        }
+
+        .drink-item label {
+            font-weight: 500;
+        }
+
+        .drink-item input {
+            width: 60px;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            text-align: center;
+        }
+
+        .submit-btn {
+            width: 100%;
+            padding: 15px;
+            margin-top: 25px;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .submit-btn:hover {
+            background-color: #218838;
+        }
+
+        #status {
+            text-align: center;
+            margin-top: 15px;
+            font-weight: 600;
+            min-height: 1.2rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-card">
+        <h1>Evidence nápojů</h1>
+
+        <form id="coffee-form">
+            <h2>Uživatel</h2>
+            <div id="users-container" class="user-list">Načítám...</div>
+
+            <h2>Počty nápojů</h2>
+            <div id="drinks-container">Načítám...</div>
+
+            <button type="submit" class="submit-btn">ODESLAT DATA</button>
+            <div id="status"></div>
+        </form>
+    </div>
+
+    <script>
+        const API_URL = 'https://crm.skch.cz/ajax0/procedure.php';
+
+        function setCookie(name, value) {
+            const date = new Date();
+            date.setTime(date.getTime() + (30 * 24 * 60 * 60 * 1000));
+            document.cookie = name + "=" + value + ";expires=" + date.toUTCString() + ";path=/";
+        }
+
+        function getCookie(name) {
+            const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+            return match ? match[2] : null;
+        }
+
+        async function init() {
+            try {
+                const [uRes, dRes] = await Promise.all([
+                    fetch(API_URL + '?cmd=getPeopleList'),
+                    fetch(API_URL + '?cmd=getTypesList')
+                ]);
+
+                const users = await uRes.json();
+                const drinks = await dRes.json();
+
+                renderUsers(users);
+                renderDrinks(drinks);
+            } catch (err) {
+                document.getElementById('status').innerText = 'Chyba připojení k API';
+            }
+        }
+
+        function renderUsers(data) {
+            const container = document.getElementById('users-container');
+            container.innerHTML = '';
+            
+            const lastSaved = localStorage.getItem('last_user') || getCookie('last_user');
+
+            Object.values(data).forEach(u => {
+                const checked = lastSaved == u.ID ? 'checked' : '';
+                container.innerHTML += `
+                    <div>
+                        <input type="radio" name="user" id="u${u.ID}" value="${u.ID}" ${checked} required>
+                        <label for="u${u.ID}">${u.name}</label>
+                    </div>
+                `;
+            });
+
+            container.addEventListener('change', (e) => {
+                if (e.target.name === 'user') {
+                    localStorage.setItem('last_user', e.target.value);
+                    setCookie('last_user', e.target.value);
+                }
+            });
+        }
+
+        function renderDrinks(data) {
+            const container = document.getElementById('drinks-container');
+            container.innerHTML = '';
+
+            Object.values(data).forEach(d => {
+                const typeName = typeof d === 'string' ? d : (d.typ || d.name);
+                container.innerHTML += `
+                    <div class="drink-item">
+                        <label>${typeName}</label>
+                        <input type="number" value="0" min="0" class="drink-input" data-type="${typeName}">
+                    </div>
+                `;
+            });
+        }
+
+        document.getElementById('coffee-form').onsubmit = async (e) => {
+            e.preventDefault();
+            const status = document.getElementById('status');
+            const userId = document.querySelector('input[name="user"]:checked').value;
+            const inputs = document.querySelectorAll('.drink-input');
+
+            const payload = {
+                user: userId,
+                drinks: Array.from(inputs).map(i => ({
+                    type: i.dataset.type,
+                    value: parseInt(i.value) || 0
+                }))
+            };
+
+            status.style.color = 'orange';
+            status.innerText = 'Odesílám...';
+
+            try {
+                const response = await fetch(API_URL + '?cmd=save', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+
+                if (response.ok) {
+                    status.style.color = 'green';
+                    status.innerText = 'Data byla uložena';
+                    inputs.forEach(i => i.value = 0);
+                } else {
+                    status.style.color = 'red';
+                    status.innerText = 'Chyba při ukládání';
+                }
+            } catch (err) {
+                status.style.color = 'red';
+                status.innerText = 'Chyba sítě';
+            }
+        };
+
+        init();
+    </script>
+</body>
+</html>
